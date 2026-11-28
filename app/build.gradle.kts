@@ -10,7 +10,7 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "sk.tomiyayo.slovakcaption"
+        applicationId = "cz.titulky.tv"
         minSdk = 26
         targetSdk = 34
         versionCode = 35
@@ -19,7 +19,18 @@ android {
         // jen procesory, které mají televize (ARM) – aplikace je tak o třetinu menší
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
+    // pevný podpisový kľúč: každé sestavenie má rovnaký podpis, takže sa aplikácia dá aktualizovať
+    // cez existujúcu (nastavenia, kľúče aj pamäť prekladov zostanú)
+    signingConfigs {
+        getByName("debug") {
+            storeFile = rootProject.file("slovakcaption.keystore")
+            storePassword = "slovakcaption"
+            keyAlias = "slovakcaption"
+            keyPassword = "slovakcaption"
+        }
+    }
     buildTypes {
+        debug { signingConfig = signingConfigs.getByName("debug") }
         release { isMinifyEnabled = false }
     }
     // kontrola "lint" při podepsaném sestavení padá na novém Javě (25) → vypnout, aplikaci neovlivní
