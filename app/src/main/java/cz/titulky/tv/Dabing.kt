@@ -6,6 +6,9 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.MediaPlayer
+import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
@@ -15,17 +18,20 @@ import java.net.URL
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Dabing prekladu: hlas sa prehráva v telefóne (slúchadlá / reproduktor).
- * Režimy: 0 = vypnuté, 1 = Gemini TTS (používa Gemini kľúč), 2 = ElevenLabs.
+ * Režimy: 0 = vypnuté, 1 = Gemini TTS (používa Gemini kľúč), 2 = ElevenLabs, 3 = hlas z telefónu (zadarmo).
+ * Pri chybe online hlasu (limit, bez internetu) sa dá automaticky prepnúť na hlas z telefónu.
  * Hlas podľa postavy: každé meno dostane svoj stály hlas (uložený v telefóne).
  */
 object Dabing {
     const val VYPNUTE = 0
     const val GEMINI = 1
     const val ELEVEN = 2
+    const val TELEFON = 3
     const val HLAS_POSTAVA = 0
     const val HLAS_ZENA = 1
     const val HLAS_MUZ = 2
@@ -33,7 +39,10 @@ object Dabing {
     private const val ELEVEN_MODEL = "eleven_flash_v2_5"
 
     private var prefs: SharedPreferences? = null
+    private var appCtx: Context? = null
     private var dir: File? = null
+    @Volatile private var onlinePauzaDo = 0L
+    private var tts: TextToSpeech? = null
     private val vlakno = Executors.newSingleThreadExecutor()
     private val fronta = AtomicInteger(0)
     @Volatile private var poslednyText = ""
@@ -53,6 +62,7 @@ object Dabing {
     fun init(c: Context) {
         if (prefs != null) return
         val app = c.applicationContext
+        appCtx = app
         prefs = app.getSharedPreferences("dabing", Context.MODE_PRIVATE)
         dir = app.cacheDir
         Spotreba.init(app)
@@ -77,6 +87,11 @@ object Dabing {
     var prerusit: Boolean
         get() = prefs?.getBoolean("prerusit", true) ?: true
         set(v) { prefs?.edit()?.putBoolean("prerusit", v)?.apply() }
+
+    /** Keď online hlas zlyhá (limit 429, bez internetu), hrať hlas z telefónu namiesto ticha. */
+    var zalohaTelefon: Boolean
+        get() = prefs?.getBoolean("zalohaTelefon", true) ?: true
+        set(v) { prefs?.edit()?.putBoolean("zalohaTelefon", v)?.apply() }
 
     var ttsModel: String
         get() = (prefs?.getString("ttsModel", null) ?: VYCHODZI_TTS_MODEL).ifBlank { VYCHODZI_TTS_MODEL }
@@ -180,7 +195,7 @@ object Dabing {
     }
 
     /** Test z nastavení – vyhodí výnimku s popisom chyby. */
-    fun test() { generacia++; prehraj("Ahoj, toto je skúška dabingu.", null, generacia) }
+    fun test() { generacia++; prehraj("Ahoj, toto je skúška dabingu.", null, generacia, true) }
 
     private fun jeZena(meno: String): Boolean {
         val m = meno.lowercase()
@@ -202,12 +217,29 @@ object Dabing {
         return dalsi % pocet
     }
 
-    private fun prehraj(text: String, meno: String?, gen: Int) {
+    private fun prehraj(text: String, meno: String?, gen: Int, bezZalohy: Boolean = false) {
         val zena = when (hlasVolba) {
             HLAS_ZENA -> true
             HLAS_MUZ -> false
             else -> if (meno == null) false else jeZena(meno)
         }
+        if (rezim == TELEFON) { prehrajTelefon(text, meno, zena, gen); return }
+        val zaloha = zalohaTelefon && !bezZalohy
+        // online hlas nedávno zlyhal → rovno hlas z telefónu, nech sa nečaká na každú chybu
+        if (zaloha && System.currentTimeMillis() < onlinePauzaDo) { prehrajTelefon(text, meno, zena, gen); return }
+        try {
+            prehrajOnline(text, meno, zena, gen)
+        } catch (e: Exception) {
+            if (!zaloha) throw e
+            val m = e.message ?: e.javaClass.simpleName
+            poslednaChyba = "Online hlas nejde, hrá hlas z telefónu ($m)"
+            onlinePauzaDo = System.currentTimeMillis() +
+                (if (m.contains("429") || m.contains("quota", true)) 60_000L else 15_000L)
+            prehrajTelefon(text, meno, zena, gen)
+        }
+    }
+
+    private fun prehrajOnline(text: String, meno: String?, zena: Boolean, gen: Int) {
         when (rezim) {
             GEMINI -> {
                 val zoznam = if (zena) GEMINI_ZENY else GEMINI_MUZI
@@ -221,6 +253,62 @@ object Dabing {
                 if (hlas.isBlank()) throw IllegalStateException("Zadaj ID hlasu pre ElevenLabs")
                 prehrajMp3(zCache("e", hlas, text) { elevenTts(text, hlas) }, gen)
             }
+        }
+    }
+
+    /** Hlas zabudovaný v telefóne (Google / Samsung): zadarmo, bez internetu, bez limitov. */
+    @Synchronized
+    private fun ttsDaj(): TextToSpeech {
+        tts?.let { return it }
+        val app = appCtx ?: throw IllegalStateException("Dabing nie je pripravený")
+        val latch = CountDownLatch(1)
+        val stav = AtomicInteger(TextToSpeech.ERROR)
+        val t = TextToSpeech(app) { s -> stav.set(s); latch.countDown() }
+        if (!latch.await(5, TimeUnit.SECONDS) || stav.get() != TextToSpeech.SUCCESS) {
+            runCatching { t.shutdown() }
+            throw IllegalStateException("Hlas z telefónu sa nepodarilo spustiť (Nastavenia → Všeobecné → Prevod textu na reč)")
+        }
+        t.setAudioAttributes(AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+        tts = t
+        return t
+    }
+
+    private fun prehrajTelefon(text: String, meno: String?, zena: Boolean, gen: Int) {
+        if (preruseny(gen)) return
+        val t = ttsDaj()
+        val app = appCtx ?: return
+        val jazyk = Nastaveni(app).jazykNeboCs
+        val r = t.setLanguage(Locale.forLanguageTag(jazyk))
+        if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED)
+            throw IllegalStateException("Telefón nemá hlas pre jazyk „$jazyk“ (Nastavenia → Všeobecné → Prevod textu na reč → stiahnuť jazyk)")
+        // výška hlasu: žena vyššie, muž nižšie, každá postava trochu inak; ručne sa dá zadať číslo (napr. Jason=0.8)
+        val zakladna = if (zena) 1.2f else 0.85f
+        val pitch = rucnyHlas(meno)?.replace(',', '.')?.toFloatOrNull()
+            ?: if (meno == null || hlasVolba != HLAS_POSTAVA) (if (meno == null) 1.0f else zakladna)
+            else zakladna + (indexHlasu(meno, zena, 5) - 2) * 0.06f
+        t.setPitch(pitch.coerceIn(0.5f, 2.0f))
+        t.setSpeechRate(1.05f)
+        val id = "dab" + System.nanoTime()
+        val latch = CountDownLatch(1)
+        t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) { latch.countDown() }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) { latch.countDown() }
+        })
+        val params = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, hlasitost / 100f) }
+        zastav = { runCatching { t.stop() }; latch.countDown() }
+        try {
+            if (t.speak(text, TextToSpeech.QUEUE_FLUSH, params, id) != TextToSpeech.SUCCESS)
+                throw IllegalStateException("Hlas z telefónu nepustil text")
+            Spotreba.pridaj("hlasTelefon")
+            var cakam = 0
+            while (!latch.await(100, TimeUnit.MILLISECONDS) && cakam < 300 && !preruseny(gen) && rezim != VYPNUTE) cakam++
+        } finally {
+            zastav = null
+            if (preruseny(gen) || rezim == VYPNUTE) runCatching { t.stop() }
         }
     }
 

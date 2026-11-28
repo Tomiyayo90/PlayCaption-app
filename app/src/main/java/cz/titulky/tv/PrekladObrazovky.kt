@@ -38,6 +38,7 @@ object PrekladObrazovky {
 
     fun init(c: Context) {
         app = c.applicationContext
+        Deepl.init(c)
         if (prefs == null) prefs = c.applicationContext.getSharedPreferences("preklad_obrazovky", Context.MODE_PRIVATE)
     }
 
@@ -67,7 +68,8 @@ object PrekladObrazovky {
     fun spusti(c: Context) {
         init(c)
         Gemini.init(c)
-        if (!Gemini.pripravene()) { toast("Najprv zadaj Gemini API kľúč v nastaveniach."); return }
+        Deepl.init(c)
+        if (!Gemini.pripravene() && !Deepl.pripravene()) { toast("Najprv zadaj Gemini alebo DeepL API kľúč v nastaveniach."); return }
         caka = true
         toast("Prekladám obrazovku…")
         ui.postDelayed({
@@ -98,6 +100,20 @@ object PrekladObrazovky {
         return vysl.map { it ?: "" }
     }
 
+    /**
+     * Preklad viacerých textov podľa výberu v nastaveniach: Gemini → (pri chybe/limite) DeepL →
+     * bezplatné prekladače (Google, Microsoft, ML Kit v telefóne).
+     */
+    private fun prelozTexty(texty: List<String>, jazyk: String, zaloha: Zaloha): List<String> {
+        if (Deepl.smieGemini() && Gemini.pripravene()) {
+            try { return Gemini.prelozViac(texty, jazyk) } catch (_: Exception) { }
+        }
+        if (Deepl.smieDeepl() && Deepl.pripravene()) {
+            try { return Deepl.prelozViac(texty, jazyk) } catch (_: Exception) { }
+        }
+        return zalohou(texty, zaloha)
+    }
+
     private class Kus(val text: String, val l: Float, val t: Float, val r: Float, val b: Float, val moje: Boolean = false)
 
     private fun slova(kusy: List<Kus>): Set<String> =
@@ -113,7 +129,7 @@ object PrekladObrazovky {
         val now = System.currentTimeMillis()
         if (now - posl < INTERVAL_MS) return
         posl = now
-        if (!Gemini.pripravene()) return
+        if (!Gemini.pripravene() && !Deepl.pripravene()) return
         if (!zaneprazdneny.compareAndSet(false, true)) return
         val jpeg = try { naJpeg(f) } catch (_: Throwable) { null }
         if (jpeg == null) { zaneprazdneny.set(false); return }
@@ -212,8 +228,7 @@ object PrekladObrazovky {
             casy.addLast(ted)
         }
         // Gemini; keď zlyhá alebo narazí na limit (429), záložný prekladač (Google, Microsoft, ML Kit v telefóne)
-        val preklady = try { Gemini.prelozViac(kusy.map { it.text }, jazyk) }
-            catch (_: Exception) { zalohou(kusy.map { it.text }, zaloha) }
+        val preklady = prelozTexty(kusy.map { it.text }, jazyk, zaloha)
         Spotreba.pridaj("obrazovky")
         // vynechať to, čo model označil za zbytočné (prázdne), a to, čo sa nezmenilo (mená, názvy)
         val pary = kusy.indices.filter { preklady[it].isNotBlank() && cisty(preklady[it]) != cisty(kusy[it].text) }
@@ -305,7 +320,7 @@ object PrekladObrazovky {
         val kusy = ocr.first; val bmp = ocr.second
         try {
             val texty = kusy.map { it.text }
-            val preklady = try { Gemini.prelozViac(texty, jazyk) } catch (_: Exception) { zalohou(texty, zaloha) }
+            val preklady = prelozTexty(texty, jazyk, zaloha)
             Spotreba.pridaj("obrazovky")
             val bloky = ArrayList<Propojeni.Vysilac.Blok>()
             val citatelne = ArrayList<String>()

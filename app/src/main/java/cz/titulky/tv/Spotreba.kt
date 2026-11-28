@@ -27,8 +27,10 @@ object Spotreba {
     fun riadky(): List<String> = listOf(
         "Preklady cez Gemini: " + get("preklady") + " (z pamäte: " + get("pamet") + ")",
         "Preložené obrazovky: " + get("obrazovky"),
+        "Preklady DeepL: " + get("deepl") + " (" + get("znakyDeepl") + " znakov)",
         "Hlasy Gemini: " + get("hlasGemini"),
         "Hlasy ElevenLabs: " + get("hlasEleven") + " (" + get("znakyEleven") + " znakov)",
+        "Hlasy z telefónu (zadarmo): " + get("hlasTelefon"),
         "Hlasy z pamäte (zadarmo): " + get("hlasCache")
     )
 }

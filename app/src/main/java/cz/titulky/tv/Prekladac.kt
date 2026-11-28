@@ -24,7 +24,7 @@ import java.util.concurrent.Executors
  */
 class Prekladac(context: android.content.Context? = null, cilovy: String = "cs") {
 
-    init { context?.let { Gemini.init(it) } }
+    init { context?.let { Gemini.init(it); Deepl.init(it) } }
 
     /** Cílový jazyk překladu (kód: cs, sk, de, pl, fr, es, it). */
     @Volatile var cil: String = cilovy
@@ -68,7 +68,7 @@ class Prekladac(context: android.content.Context? = null, cilovy: String = "cs")
             else try {
                 pribehSit.execute {
                     val vysledek = try {
-                        runCatching { Gemini.preloz(t, jazyk) }.getOrNull()?.takeIf { it.isNotBlank() }
+                        aiPreklad(t, jazyk)?.first
                             ?: runCatching { google(t, jazyk) }.getOrNull()
                     }
                     finally { pribehObsazen.set(false) }
@@ -124,9 +124,9 @@ class Prekladac(context: android.content.Context? = null, cilovy: String = "cs")
             val ted = System.currentTimeMillis()
             var vysledek: String? = null
             var odkud = ""
-            // 0) Gemini (ak je zadaný kľúč) – preklad s kontextom hry
-            vysledek = runCatching { Gemini.preloz(vstup, cil) }.getOrNull()
-            if (!vysledek.isNullOrBlank()) odkud = "gemini"
+            // 0) Gemini a DeepL podľa výberu v nastaveniach (automaticky: Gemini, pri chybe DeepL)
+            val ai = aiPreklad(vstup, cil)
+            if (ai != null) { vysledek = ai.first; odkud = ai.second }
             // 1) Google – 2 pokusy (udržované spojení mohl Google mezitím zavřít)
             if (vysledek.isNullOrBlank() && ted >= googlePauzaDo) {
                 vysledek = runCatching { google(vstup) }.getOrNull() ?: runCatching { google(vstup) }.getOrNull()
@@ -154,6 +154,19 @@ class Prekladac(context: android.content.Context? = null, cilovy: String = "cs")
                 }
             }
         } }.isFailure) chyba("překladač zavřený")
+    }
+
+    /** Gemini / DeepL podľa výberu v nastaveniach. Vráti (preklad, zdroj) alebo null → pôjdu bezplatné prekladače. */
+    private fun aiPreklad(text: String, jazyk: String): Pair<String, String>? {
+        if (Deepl.smieGemini()) {
+            val g = runCatching { Gemini.preloz(text, jazyk) }.getOrNull()
+            if (!g.isNullOrBlank()) return g to "gemini"
+        }
+        if (Deepl.smieDeepl()) {
+            val d = runCatching { Deepl.preloz(text, jazyk) }.getOrNull()
+            if (!d.isNullOrBlank()) return d to "deepl"
+        }
+        return null
     }
 
     /** Jen rychlý překlad přímo v televizi (bez internetu) – na okamžitý náhled. */

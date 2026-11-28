@@ -37,11 +37,12 @@ class DomovActivity : Activity() {
         val c = this
         koren.removeAllViews()
         val jazyk = Nastaveni(c).jazykNeboCs
-        val kluc = Gemini.klic.isNotBlank() && Gemini.zapnute
+        Deepl.init(c)
+        val kluc = (Gemini.klic.isNotBlank() && Gemini.zapnute) || Deepl.pripravene()
         val dabingZap = Dabing.rezim != Dabing.VYPNUTE
 
         koren.addView(Tema.text(c, "SlovakCaption", 30f, Color.WHITE, true))
-        koren.addView(Tema.text(c, "PS5 · " + jazykNazov(jazyk) + " · Gemini", 14f, Tema.SLABY))
+        koren.addView(Tema.text(c, "PS5 · " + jazykNazov(jazyk), 14f, Tema.SLABY))
 
         val sparovane = RemotePlayUdaje(c).sparovano || XboxUcet.konzole(c) != null
         val pripravene = kluc && sparovane
@@ -49,7 +50,7 @@ class DomovActivity : Activity() {
         start.addView(Tema.text(c,
             when {
                 !sparovane -> "Najprv spáruj PS5"
-                !kluc -> "Chýba Gemini kľúč"
+                !kluc -> "Chýba kľúč prekladača (Gemini alebo DeepL)"
                 else -> "Všetko pripravené"
             }, 13f, if (pripravene) Tema.OK else Tema.CHYBA, true))
         start.addView(Tema.text(c, "Hrať", 28f, Color.WHITE, true))
@@ -108,7 +109,7 @@ class DomovActivity : Activity() {
             r.addView(Tema.text(c, t, 15f))
             stav.addView(r)
         }
-        riadok("Gemini preklad", kluc)
+        riadok("Preklad (Gemini / DeepL)", kluc)
         riadok("Dabing", dabingZap)
         riadok("Pamäť prekladov: " + Gemini.pocetVPameti() + " viet", Gemini.pocetVPameti() > 0)
         // zostávajúci čas vývojárskeho režimu LG (po vypršaní aplikácia na TV prestane fungovať)

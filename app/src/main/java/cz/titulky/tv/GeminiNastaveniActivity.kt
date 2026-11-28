@@ -58,6 +58,8 @@ class GeminiNastaveniActivity : Activity() {
         super.onCreate(savedInstanceState)
         val c = this
         Gemini.init(this)
+        Dabing.init(this)
+        Deepl.init(this)
         val nast = Nastaveni(this)
         window.statusBarColor = Tema.POZADIE2
         window.navigationBarColor = Tema.POZADIE
@@ -72,14 +74,27 @@ class GeminiNastaveniActivity : Activity() {
         koren.addView(Tema.text(c, "Nastavenia", 28f, Color.WHITE, true))
 
         // ---- Preklad
-        koren.addView(Tema.nadpisSekcie(c, "Preklad (Gemini)"))
+        koren.addView(Tema.nadpisSekcie(c, "Preklad"))
         val prekl = Tema.kartaBox(c)
+        prekl.addView(popis("Čím prekladať (titulky aj preklad obrazovky)"))
+        val prekladac = Tema.spinner(c).apply {
+            adapter = Tema.adapter(c, listOf(
+                "Automaticky (Gemini, pri chybe DeepL)",
+                "Len Gemini",
+                "Len DeepL",
+                "Len bezplatné (Google, Microsoft, telefón)"))
+            setSelection(Deepl.rezim)
+        }
+        prekl.addView(prekladac)
+        prekl.addView(Tema.text(c, "Pri každej voľbe sa na konci použijú bezplatné prekladače, ak vybraný zlyhá.", 12f, Tema.SLABY).apply { setPadding(0, Tema.dp(c, 4), 0, 0) })
         val prepinac = Tema.prepinac(c, "Používať Gemini preklad", Gemini.zapnute) {}
-        prekl.addView(prepinac)
-        prekl.addView(popis("API kľúč (aistudio.google.com/apikey)"))
+        prekl.addView(prepinac, Tema.lp(c, 12))
+        prekl.addView(popis("Gemini API kľúč (aistudio.google.com/apikey)"))
         val klic = Tema.pole(c, Gemini.klic, heslo = true); prekl.addView(klic)
-        prekl.addView(popis("Model"))
+        prekl.addView(popis("Model Gemini"))
         val model = Tema.pole(c, Gemini.model); prekl.addView(model)
+        prekl.addView(popis("DeepL API kľúč (deepl.com/pro-api → DeepL API Free, 500 000 znakov mesačne zadarmo)"))
+        val deeplKlic = Tema.pole(c, Deepl.klic, heslo = true); prekl.addView(deeplKlic)
         koren.addView(prekl, Tema.lp(c))
 
         // ---- Hra
@@ -113,10 +128,12 @@ class GeminiNastaveniActivity : Activity() {
         dab.addView(popis("Zdroj hlasu (prehráva sa v telefóne alebo v slúchadlách)"))
         val rezim = Tema.spinner(c).apply {
             adapter = Tema.adapter(c,
-                listOf("Vypnuté (len titulky)", "Gemini hlas", "ElevenLabs hlas"))
-            setSelection(Dabing.rezim.coerceIn(0, 2))
+                listOf("Vypnuté (len titulky)", "Gemini hlas", "ElevenLabs hlas", "Hlas z telefónu (zadarmo)"))
+            setSelection(Dabing.rezim.coerceIn(0, 3))
         }
         dab.addView(rezim)
+        val zalohaTel = Tema.prepinac(c, "Pri chybe online hlasu prepnúť na hlas z telefónu", Dabing.zalohaTelefon) {}
+        dab.addView(zalohaTel, Tema.lp(c, 10))
         dab.addView(popis("Výber hlasu"))
         val hlasVolba = Tema.spinner(c).apply {
             adapter = Tema.adapter(c,
@@ -150,7 +167,7 @@ class GeminiNastaveniActivity : Activity() {
         val elZena = Tema.pole(c, Dabing.elevenHlasZena); dab.addView(elZena)
         dab.addView(popis("ElevenLabs ID mužského hlasu"))
         val elMuz = Tema.pole(c, Dabing.elevenHlasMuz); dab.addView(elMuz)
-        dab.addView(popis("Hlasy postáv ručne (každý riadok: Postava=Hlas, napr. Jason=Charon; pri ElevenLabs ID hlasu)"))
+        dab.addView(popis("Hlasy postáv ručne (každý riadok: Postava=Hlas, napr. Jason=Charon; pri ElevenLabs ID hlasu; pri hlase z telefónu výška hlasu, napr. Jason=0.8)"))
         val rucne = Tema.pole(c, Dabing.rucneHlasy, viac = true); dab.addView(rucne)
         koren.addView(dab, Tema.lp(c))
 
@@ -159,6 +176,9 @@ class GeminiNastaveniActivity : Activity() {
         fun ulozVsetko() {
             Gemini.zapnute = prepinac.isChecked
             Gemini.klic = klic.text.toString()
+            Deepl.klic = deeplKlic.text.toString()
+            Deepl.rezim = prekladac.selectedItemPosition
+            Dabing.zalohaTelefon = zalohaTel.isChecked
             Gemini.model = model.text.toString()
             val novaHra = if (hraSpinner.selectedItemPosition == 0) "" else Hry.vsetky[hraSpinner.selectedItemPosition - 1].id
             if (novaHra != Gemini.hraId) Dabing.zabudniHlasy()
@@ -182,8 +202,15 @@ class GeminiNastaveniActivity : Activity() {
             ulozVsetko(); vysledok.text = "Testujem..."
             val jazyk = nast.jazykNeboCs
             Thread {
-                val v = try { "Funguje (" + jazyk + "): " + Gemini.test(jazyk) }
-                catch (e: Exception) { "Chyba: " + (e.message ?: e.javaClass.simpleName) }
+                val riadky = ArrayList<String>()
+                if (Gemini.klic.isNotBlank()) riadky.add(
+                    try { "Gemini funguje (" + jazyk + "): " + Gemini.test(jazyk) }
+                    catch (e: Exception) { "Gemini chyba: " + (e.message ?: e.javaClass.simpleName) })
+                if (Deepl.klic.isNotBlank()) riadky.add(
+                    try { "DeepL funguje (" + jazyk + "): " + Deepl.test(jazyk) }
+                    catch (e: Exception) { "DeepL chyba: " + (e.message ?: e.javaClass.simpleName) })
+                if (riadky.isEmpty()) riadky.add("Zadaj Gemini alebo DeepL API kľúč.")
+                val v = riadky.joinToString("\n")
                 runOnUiThread { vysledok.text = v }
             }.start()
         }, Tema.lp(c, 10))
