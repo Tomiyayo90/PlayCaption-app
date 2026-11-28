@@ -108,7 +108,7 @@ object Gemini {
             volaj(text, jazyk).also { poslednaChyba = "" }
         } catch (e: Exception) {
             poslednaChyba = e.message ?: e.javaClass.simpleName
-            pauzaDo = System.currentTimeMillis() + 20_000L
+            pauzaDo = System.currentTimeMillis() + (if (e.message?.startsWith("HTTP 429") == true) 60_000L else 20_000L)
             null
         }
         if (vysledok != null) {
@@ -160,6 +160,7 @@ object Gemini {
     }
 
     private fun posliObrazok(system: String, jpeg: ByteArray, otazka: String, json: Boolean, maxTokenov: Int): String {
+        skontrolujLimit()
         val img = JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg")
             .put("data", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)))
         val konfig = JSONObject().put("temperature", 0.2).put("maxOutputTokens", maxTokenov)
@@ -180,7 +181,7 @@ object Gemini {
             val kod = s.responseCode
             val prud = if (kod in 200..299) s.inputStream else s.errorStream
             val odp = prud?.bufferedReader()?.use { it.readText() } ?: ""
-            if (kod !in 200..299) throw IllegalStateException("HTTP $kod: " + odp.take(200))
+            if (kod !in 200..299) { limit429(kod); throw IllegalStateException("HTTP $kod: " + odp.take(200)) }
             val casti = JSONObject(odp).getJSONArray("candidates").getJSONObject(0)
                 .getJSONObject("content").getJSONArray("parts")
             val sb = StringBuilder()
@@ -190,6 +191,15 @@ object Gemini {
     }
 
     @Volatile private var bezThinking = false
+    /** Po chybe 429 (limit využitia) Gemini na chvíľu nevoláme, aby sa limit nepredlžoval. */
+    @Volatile private var limitDo = 0L
+
+    private fun skontrolujLimit() {
+        if (System.currentTimeMillis() < limitDo)
+            throw IllegalStateException("Gemini má dočasne plný limit (429), skúsim to o chvíľu")
+    }
+
+    private fun limit429(kod: Int) { if (kod == 429) limitDo = System.currentTimeMillis() + 60_000L }
 
     /**
      * Preloží viac krátkych textov z obrazovky naraz (menu, správy z mobilu, ciele). Jedno volanie,
@@ -219,6 +229,7 @@ object Gemini {
                 "Texts come from OCR and may contain small errors, fix them silently.\n\nGame context:\n" + kontext(jazyk)
             val vstup = JSONArray()
             for (i in chyba) vstup.put(texty[i])
+            skontrolujLimit()
             var odp = volajText(system, vstup.toString(), 2500)
             odp = odp.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
             val od = odp.indexOf('['); val do_ = odp.lastIndexOf(']')
@@ -261,7 +272,7 @@ object Gemini {
                 val kod = s.responseCode
                 val prud = if (kod in 200..299) s.inputStream else s.errorStream
                 val odp = prud?.bufferedReader()?.use { it.readText() } ?: ""
-                if (kod !in 200..299) throw IllegalStateException("HTTP $kod: " + odp.take(200))
+                if (kod !in 200..299) { limit429(kod); throw IllegalStateException("HTTP $kod: " + odp.take(200)) }
                 val casti = JSONObject(odp).getJSONArray("candidates").getJSONObject(0)
                     .getJSONObject("content").getJSONArray("parts")
                 val sb = StringBuilder()

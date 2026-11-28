@@ -832,7 +832,7 @@ class TelefonActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(10), dp(14), dp(4))
             addView(ImageView(this@TelefonActivity).apply {
-                setImageResource(R.drawable.logo)
+                setImageResource(R.drawable.ikona_slovak)
                 adjustViewBounds = true
                 // podržet logo → záznam (pro hledání chyb)
                 setOnLongClickListener { Zaznam.ukaz(this@TelefonActivity); true }

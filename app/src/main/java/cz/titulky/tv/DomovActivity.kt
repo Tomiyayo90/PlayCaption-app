@@ -43,12 +43,26 @@ class DomovActivity : Activity() {
         koren.addView(Tema.text(c, "SlovakCaption", 30f, Color.WHITE, true))
         koren.addView(Tema.text(c, "PS5 · " + jazykNazov(jazyk) + " · Gemini", 14f, Tema.SLABY))
 
+        val sparovane = RemotePlayUdaje(c).sparovano || XboxUcet.konzole(c) != null
+        val pripravene = kluc && sparovane
         val start = Tema.kartaBox(c, Tema.AKCENT).apply { setPadding(Tema.dp(c, 20), Tema.dp(c, 20), Tema.dp(c, 20), Tema.dp(c, 20)) }
-        start.addView(Tema.text(c, if (kluc) "Pripravené" else "Chýba Gemini kľúč", 13f, if (kluc) Tema.OK else Tema.CHYBA, true))
-        start.addView(Tema.text(c, "Spustiť preklad", 24f, Color.WHITE, true))
-        start.addView(Tema.text(c, "Pripoj PS5, zapni hru s anglickými titulkami a začni.", 14f, Tema.SLABY).apply { setPadding(0, Tema.dp(c, 4), 0, Tema.dp(c, 14)) })
-        start.addView(Tema.tlacidlo(c, "▶  Pripojenie a spustenie", true) { startActivity(Intent(c, MainActivity::class.java)) })
+        start.addView(Tema.text(c,
+            when {
+                !sparovane -> "Najprv spáruj PS5"
+                !kluc -> "Chýba Gemini kľúč"
+                else -> "Všetko pripravené"
+            }, 13f, if (pripravene) Tema.OK else Tema.CHYBA, true))
+        start.addView(Tema.text(c, "Hrať", 28f, Color.WHITE, true))
+        start.addView(Tema.text(c, "Pripojí PS5 a spustí preklad titulkov. Stačí zapnúť hru.", 14f, Tema.SLABY).apply { setPadding(0, Tema.dp(c, 4), 0, Tema.dp(c, 14)) })
+        start.addView(Tema.tlacidlo(c, "▶  Hrať", true) {
+            // bez spárovanej konzoly sa najprv otvorí pripojenie
+            if (sparovane) startActivity(Intent(c, TelefonActivity::class.java))
+            else startActivity(Intent(c, MainActivity::class.java))
+        })
         koren.addView(start, Tema.lp(c, 20))
+        koren.addView(Tema.tlacidlo(c, "🔌  Pripojenie a nastavenia", false) {
+            startActivity(Intent(c, MainActivity::class.java))
+        }, Tema.lp(c, 12))
 
         koren.addView(Tema.nadpisSekcie(c, "Rýchle akcie"))
         val dab = Tema.kartaBox(c)

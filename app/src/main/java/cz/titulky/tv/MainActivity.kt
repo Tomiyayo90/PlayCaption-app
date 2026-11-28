@@ -123,38 +123,10 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------------ úvod
 
     private fun ukazUvod() {
+        // úvodná načítavacia obrazovka sa preskakuje: rovno jazyk / uvítanie / hlavná obrazovka
         obrazovka = "uvod"
-        val bar = View(this).apply { setBackgroundColor(CERVENA) }
-        val drazka = FrameLayout(this).apply {
-            background = zaobleni(Color.parseColor("#16213B"), 999f)
-            addView(bar, FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT))
-        }
-        val koren = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = Tema.pozadie()
-            addView(ImageView(this@MainActivity).apply {
-                setImageResource(R.drawable.ikona_slovak)
-                adjustViewBounds = true
-            }, LinearLayout.LayoutParams(if (telefon) dp(380) else dp(520), ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(drazka, LinearLayout.LayoutParams(dp(340), dp(10)).apply { topMargin = dp(36) })
-        }
-        setContentView(koren)
-        // animace načítání ~1,6 s
-        val start = System.currentTimeMillis()
-        val krok = object : Runnable {
-            override fun run() {
-                if (obrazovka != "uvod") return
-                val podil = ((System.currentTimeMillis() - start) / 1600f).coerceAtMost(1f)
-                bar.layoutParams = bar.layoutParams.apply { width = (drazka.width * podil).toInt() }
-                bar.requestLayout()
-                if (podil < 1f) ui.postDelayed(this, 30)
-                // poprvé: nejdřív výběr jazyka, uvítání až potom (ve zvoleném jazyce)
-                else if (nast.jazyk == null) ukazJazyk()
-                else if (maUkazatBetu()) ukazBetu() else pokracuj()
-            }
-        }
-        ui.post(krok)
+        if (nast.jazyk == null) ukazJazyk()
+        else if (maUkazatBetu()) ukazBetu() else pokracuj()
     }
 
     private fun pokracuj() { if (nast.jazyk == null) ukazJazyk() else ukazHlavni() }
@@ -570,10 +542,7 @@ class MainActivity : Activity() {
             obsah.addView(kartaVystupuTv(), odsazeni(bottom = 20))
             obsah.addView(sekce(t("hlTel4")))
             obsah.addView(co, odsazeni(bottom = 22))
-            obsah.addView(text(t("hratZmackni"), 19f, ZLUTA, tucne = true).apply { gravity = Gravity.CENTER }, odsazeni(bottom = 8))
-            obsah.addView(tlacitkoCervene(t("hratBtn")) {
-                if (nejakaKonzole) startActivity(Intent(this, TelefonActivity::class.java)) else ukazPripojeni()
-            }.apply { textSize = 28f * SKALA; setPadding(dp(28), dp(18), dp(28), dp(18)) })
+            // tlačidlo Hrať je na úvodnej obrazovke aplikácie
             obsah.addView(tip, odsazeni(top = 16))
             obsah.addView(zasluhy, odsazeni(top = 10))
             obnovTvKartu()

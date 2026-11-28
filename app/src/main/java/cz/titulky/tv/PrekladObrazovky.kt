@@ -79,10 +79,23 @@ object PrekladObrazovky {
     }
 
     /** Volá sa z vlákna obrazu pri každom snímku (jednorazový preklad aj automatický). */
-    fun priSnimku(c: Context, f: org.webrtc.VideoFrame, jazyk: String, zobraz: (String) -> Unit) {
+    fun priSnimku(c: Context, f: org.webrtc.VideoFrame, jazyk: String, zaloha: Zaloha, zobraz: (String) -> Unit) {
         if (prefs == null) init(c)
-        if (caka) { snimek(f, jazyk, zobraz); return }
-        if (automat) runCatching { automaticky(f, jazyk) }
+        if (caka) { snimek(f, jazyk, zaloha, zobraz); return }
+        if (automat) runCatching { automaticky(f, jazyk, zaloha) }
+    }
+
+    /** Záložný prekladač: (text, hotovo, chyba). */
+    fun interface Zaloha { fun preloz(text: String, hotovo: (String) -> Unit, chyba: (String) -> Unit) }
+
+    private fun zalohou(texty: List<String>, zaloha: Zaloha): List<String> {
+        val vysl = arrayOfNulls<String>(texty.size)
+        val zamok = java.util.concurrent.CountDownLatch(texty.size)
+        for ((i, t) in texty.withIndex()) {
+            zaloha.preloz(t, { vysl[i] = it; zamok.countDown() }, { zamok.countDown() })
+        }
+        zamok.await(10, java.util.concurrent.TimeUnit.SECONDS)
+        return vysl.map { it ?: "" }
     }
 
     private class Kus(val text: String, val l: Float, val t: Float, val r: Float, val b: Float, val moje: Boolean = false)
@@ -96,7 +109,7 @@ object PrekladObrazovky {
         return spolu.toDouble() / (a.size + b.size - spolu) >= 0.7
     }
 
-    private fun automaticky(f: org.webrtc.VideoFrame, jazyk: String) {
+    private fun automaticky(f: org.webrtc.VideoFrame, jazyk: String, zaloha: Zaloha) {
         val now = System.currentTimeMillis()
         if (now - posl < INTERVAL_MS) return
         posl = now
@@ -105,15 +118,21 @@ object PrekladObrazovky {
         val jpeg = try { naJpeg(f) } catch (_: Throwable) { null }
         if (jpeg == null) { zaneprazdneny.set(false); return }
         Thread {
-            try { okno(jpeg, jazyk) }
+            try { okno(jpeg, jazyk, zaloha) }
             catch (_: Exception) { /* automat mlčí, chyby sa neukazujú pri každom snímku */ }
             finally { zaneprazdneny.set(false) }
         }.start()
     }
 
-    /** Prečíta text z obrazu (OCR v telefóne) a nechá si ho preložiť. */
-    private fun okno(jpeg: ByteArray, jazyk: String) {
-        val plna = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return
+    private fun cisty(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+
+    /**
+     * OCR v telefóne: vráti texty s polohou (0..1) a bitmapu, z ktorej sa dajú vzorkovať farby.
+     * [volne] = jednorazový preklad (tlačidlo): bez filtrovania HUD a krátkych nápisov.
+     * Bitmapu musí zavrieť volajúci.
+     */
+    private fun precitaj(jpeg: ByteArray, volne: Boolean): Pair<List<Kus>, android.graphics.Bitmap>? {
+        val plna = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return null
         val mala = if (plna.width > 1280) {
             val m = android.graphics.Bitmap.createScaledBitmap(plna, 1280, plna.height * 1280 / plna.width, true)
             plna.recycle(); m
@@ -123,7 +142,7 @@ object PrekladObrazovky {
             com.google.android.gms.tasks.Tasks.await(
                 rozpoznavac.process(com.google.mlkit.vision.common.InputImage.fromBitmap(mala, 0)),
                 6, java.util.concurrent.TimeUnit.SECONDS)
-        } finally { mala.recycle() }
+        } catch (e: Exception) { mala.recycle(); throw e }
         val oblastTit = if (Gemini.hraId == "gta6") floatArrayOf(0.17f, 0.78f, 0.82f, 0.95f) else null
         val meno = Regex("^(Jason|Lucia)\\b[:\\s]*(.*)$", RegexOption.IGNORE_CASE)
         val kusy = vysledok.textBlocks.mapNotNull { b ->
@@ -132,22 +151,31 @@ object PrekladObrazovky {
             var moje = false
             // správa, ktorú posielam ja: pred textom je meno hráča (Jason / Lucia)
             val m = meno.find(text)
-            if (m != null && m.groupValues[2].isNotBlank()) { moje = true; text = m.groupValues[2].trim() }
+            if (!volne && m != null && m.groupValues[2].isNotBlank()) { moje = true; text = m.groupValues[2].trim() }
             if (text.count { it.isLetter() } < 3) return@mapNotNull null
             val k = Kus(text, r.left / w, r.top / h, r.right / w, r.bottom / h, moje)
-            val sx = (k.l + k.r) / 2; val sy = (k.t + k.b) / 2
-            // HUD: lišta kariet hore, peniaze vpravo hore, nápovedy tlačidiel vpravo dole
-            if (sy < 0.13f) return@mapNotNull null
-            if (sx > 0.78f && sy < 0.22f) return@mapNotNull null
-            if (sx > 0.70f && sy > 0.60f) return@mapNotNull null
-            // krátky nápis iba veľkými písmenami (tlačidlo, záložka) nie je obsah
-            val slov = text.split(' ').size
-            if (slov <= 2 && text.none { it.isLowerCase() }) return@mapNotNull null
-            // dialógové titulky dole v strede rieši bežný preklad titulkov
-            if (oblastTit != null && sx in oblastTit[0]..oblastTit[2] && sy in oblastTit[1]..oblastTit[3] && k.b - k.t < 0.07f)
-                return@mapNotNull null
+            if (!volne) {
+                val sx = (k.l + k.r) / 2; val sy = (k.t + k.b) / 2
+                // HUD: lišta kariet hore, peniaze vpravo hore, nápovedy tlačidiel vpravo dole
+                if (sy < 0.13f) return@mapNotNull null
+                if (sx > 0.78f && sy < 0.22f) return@mapNotNull null
+                if (sx > 0.70f && sy > 0.60f) return@mapNotNull null
+                // krátky nápis iba veľkými písmenami (tlačidlo, záložka) nie je obsah
+                if (text.split(' ').size <= 2 && text.none { it.isLowerCase() }) return@mapNotNull null
+                // dialógové titulky dole v strede rieši bežný preklad titulkov
+                if (oblastTit != null && sx in oblastTit[0]..oblastTit[2] && sy in oblastTit[1]..oblastTit[3] && k.b - k.t < 0.07f)
+                    return@mapNotNull null
+            }
             k
-        }.sortedWith(compareBy<Kus>({ it.t }, { it.l })).take(14)
+        }.sortedWith(compareBy<Kus>({ it.t }, { it.l })).take(if (volne) 40 else 14)
+        return kusy to mala
+    }
+
+    /** Prečíta text z obrazu (OCR v telefóne) a nechá si ho preložiť. */
+    private fun okno(jpeg: ByteArray, jazyk: String, zaloha: Zaloha) {
+        val ocr = precitaj(jpeg, false) ?: return
+        ocr.second.recycle()
+        val kusy = ocr.first
 
         val pismen = kusy.sumOf { k -> k.text.count { it.isLetter() } }
         if (pismen < MIN_PISMEN) {
@@ -183,9 +211,10 @@ object PrekladObrazovky {
             if (casy.size >= MAX_ZA_MINUTU) return
             casy.addLast(ted)
         }
-        val preklady = Gemini.prelozViac(kusy.map { it.text }, jazyk)
+        // Gemini; keď zlyhá alebo narazí na limit (429), záložný prekladač (Google, Microsoft, ML Kit v telefóne)
+        val preklady = try { Gemini.prelozViac(kusy.map { it.text }, jazyk) }
+            catch (_: Exception) { zalohou(kusy.map { it.text }, zaloha) }
         Spotreba.pridaj("obrazovky")
-        fun cisty(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
         // vynechať to, čo model označil za zbytočné (prázdne), a to, čo sa nezmenilo (mená, názvy)
         val pary = kusy.indices.filter { preklady[it].isNotBlank() && cisty(preklady[it]) != cisty(kusy[it].text) }
             .map { kusy[it] to preklady[it] }
@@ -250,15 +279,50 @@ object PrekladObrazovky {
      * Jednorazový preklad (tlačidlo).
      * [zobraz] je záloha: keď televízia nie je pripojená, text sa ukáže ako bežný titulok.
      */
-    fun snimek(f: org.webrtc.VideoFrame, jazyk: String, zobraz: (String) -> Unit) {
+    fun snimek(f: org.webrtc.VideoFrame, jazyk: String, zaloha: Zaloha, zobraz: (String) -> Unit) {
         if (!caka) return
         caka = false
         val jpeg = try { naJpeg(f) } catch (_: Throwable) { null }
         if (jpeg == null) { toast("Snímku sa nepodarilo spracovať."); return }
         Thread {
-            try { spracuj(jpeg, jazyk, zobraz, false) }
+            try { spracujRucne(jpeg, jazyk, zaloha, zobraz) }
             catch (e: Exception) { toast("Preklad obrazovky zlyhal: " + (e.message ?: e.javaClass.simpleName)) }
         }.start()
+    }
+
+    /**
+     * Tlačidlo „Preložiť obrazovku hneď“: OCR v telefóne nájde texty a ich polohu, preloží ich Gemini
+     * (alebo záložný prekladač) a nakreslia sa na pôvodné miesto. Ak OCR nič nenájde, text s polohou
+     * prečíta Gemini z obrázka.
+     */
+    private fun spracujRucne(jpeg: ByteArray, jazyk: String, zaloha: Zaloha, zobraz: (String) -> Unit) {
+        val ocr = try { precitaj(jpeg, true) } catch (_: Exception) { null }
+        if (ocr == null || ocr.first.isEmpty()) {
+            ocr?.second?.recycle()
+            spracuj(jpeg, jazyk, zobraz, false)
+            return
+        }
+        val kusy = ocr.first; val bmp = ocr.second
+        try {
+            val texty = kusy.map { it.text }
+            val preklady = try { Gemini.prelozViac(texty, jazyk) } catch (_: Exception) { zalohou(texty, zaloha) }
+            Spotreba.pridaj("obrazovky")
+            val bloky = ArrayList<Propojeni.Vysilac.Blok>()
+            val citatelne = ArrayList<String>()
+            for (i in kusy.indices) {
+                val prekl = preklady[i]
+                if (prekl.isBlank() || cisty(prekl) == cisty(kusy[i].text)) continue
+                val k = kusy[i]
+                val l = (k.l - 0.003f).coerceAtLeast(0f); val r = (k.r + 0.003f).coerceAtMost(1f)
+                val u = (k.t - 0.004f).coerceAtLeast(0f); val d = (k.b + 0.004f).coerceAtMost(1f)
+                val pozadie = farbaOkolo(bmp, l, u, r, d)
+                val jas = 0.299 * ((pozadie shr 16) and 255) + 0.587 * ((pozadie shr 8) and 255) + 0.114 * (pozadie and 255)
+                bloky.add(Propojeni.Vysilac.Blok(l, u, r, d, pozadie, if (jas > 140) 0xFF111111.toInt() else 0xFFFFFFFF.toInt(), prekl))
+                citatelne.add(prekl)
+            }
+            if (bloky.isEmpty()) { toast("Na obrazovke nie je nič na preklad."); return }
+            if (!Propojeni.Vysilac.poslatBloky(bloky, 20_000)) ui.post { zobraz(citatelne.joinToString("\n")) }
+        } finally { bmp.recycle() }
     }
 
     private fun spracuj(jpeg: ByteArray, jazyk: String, zobraz: (String) -> Unit, ticho: Boolean) {
