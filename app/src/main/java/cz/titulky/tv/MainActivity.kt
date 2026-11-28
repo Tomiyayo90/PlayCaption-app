@@ -137,27 +137,10 @@ class MainActivity : Activity() {
     private val prefsBeta by lazy { getSharedPreferences("beta", MODE_PRIVATE) }
 
     /** Uvítání ukázat při prvních 3 spuštěních každé verze. */
-    private fun maUkazatBetu(): Boolean {
-        val klic = "uvitani_$verze"
-        val kolikrat = prefsBeta.getInt(klic, 0)
-        if (kolikrat >= 3) return false
-        prefsBeta.edit().putInt(klic, kolikrat + 1).apply()
-        return true
-    }
+    private fun maUkazatBetu(): Boolean = false // uvítacia obrazovka sa už neukazuje
 
-    /** Malá značka "BETA 0.9" do pravého horního rohu. */
-    private fun betaZnacka() = TextView(this).apply {
-        text = if (verze.startsWith("NG")) "NEXT GEN ${verze.removePrefix("NG").trim()}" else "BETA $verze"
-        textSize = 15f * SKALA
-        typeface = Typeface.DEFAULT_BOLD
-        letterSpacing = 0.15f
-        setTextColor(CERVENA)
-        background = GradientDrawable().apply {
-            setColor(Color.TRANSPARENT); cornerRadius = 999f
-            setStroke((2 * resources.displayMetrics.density).toInt(), CERVENA)
-        }
-        setPadding(dp(16), dp(4), dp(16), dp(4))
-    }
+    /** Značka BETA sa už neukazuje (prázdny skrytý prvok, aby ostalo rozloženie obrazoviek). */
+    private fun betaZnacka(): View = View(this).apply { visibility = View.GONE }
 
     private fun ukazBetu() {
         obrazovka = "beta"
