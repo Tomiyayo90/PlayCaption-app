@@ -118,6 +118,25 @@ class DomovActivity : Activity() {
         dab.addView(Tema.text(c, if (dabingZap) "Zapnuté: titulky + hlas" else "Vypnuté: len titulky na TV", 13f, Tema.SLABY).apply { setPadding(0, Tema.dp(c, 4), 0, 0) })
         koren.addView(dab, Tema.lp(c))
 
+        // offline titulky: výber hry, ktorú práve hráš (z nahratých balíčkov)
+        Kniznica.init(c)
+        val offline = Kniznica.zoznam()
+        val offK = Tema.kartaBox(c)
+        offK.addView(Tema.text(c, "Offline titulky hry", 13f, Tema.SLABY))
+        offK.addView(Tema.text(c, Kniznica.aktivnyNazov().ifBlank { "Žiadna (prekladá AI)" }, 17f, Color.WHITE, true))
+        if (offline.isNotEmpty()) {
+            offK.addView(Tema.text(c, "Vyber hru, ktorú hráš:", 13f, Tema.SLABY).apply { setPadding(0, Tema.dp(c, 8), 0, 0) })
+            for (b in offline) {
+                val jeAkt = b.subor == Kniznica.aktivny
+                offK.addView(Tema.tlacidlo(c, (if (jeAkt) "●  " else "") + b.nazov, jeAkt) { Kniznica.aktivny = b.subor; vykresli() }, Tema.lp(c, 6))
+            }
+            offK.addView(Tema.tlacidlo(c, "Žiadna (len AI preklad)", false) { Kniznica.aktivny = ""; vykresli() }, Tema.lp(c, 6))
+        } else {
+            offK.addView(Tema.text(c, "Zatiaľ si nenahral žiadnu hru.", 13f, Tema.SLABY).apply { setPadding(0, Tema.dp(c, 4), 0, 0) })
+        }
+        offK.addView(Tema.tlacidlo(c, "Nahrať titulky", true) { startActivity(Intent(c, TitulkyActivity::class.java)) }, Tema.lp(c, 10))
+        koren.addView(offK, Tema.lp(c, 12))
+
         val hra = Tema.kartaBox(c)
         hra.addView(Tema.text(c, "Hra", 13f, Tema.SLABY))
         hra.addView(Tema.text(c, Gemini.nazovHry(), 17f, Color.WHITE, true))

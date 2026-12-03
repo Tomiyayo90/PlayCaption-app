@@ -122,6 +122,7 @@ object PrekladObrazovky {
             if (h != null) vysl[i] = h else chyba.add(i)
         }
         if (chyba.isEmpty()) return vysl.map { it ?: "" }
+        Kniznica.aiPouzity(chyba.size)
         val nezname = chyba.map { texty[it] }
         val prelozene = prelozPrekladacom(nezname, jazyk, zaloha)
         for ((n, i) in chyba.withIndex()) vysl[i] = prelozene.getOrNull(n) ?: texty[i]

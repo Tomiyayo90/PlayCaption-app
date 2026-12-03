@@ -160,6 +160,7 @@ class Prekladac(context: android.content.Context? = null, cilovy: String = "cs")
     private fun aiPreklad(text: String, jazyk: String): Pair<String, String>? {
         // 0) offline balíček – hotový preklad hry, bez AI a bez internetu
         Kniznica.najdi(text)?.let { return it to "balíček" }
+        Kniznica.aiPouzity(1)
         if (Deepl.smieGemini()) {
             val g = runCatching { Gemini.preloz(text, jazyk) }.getOrNull()
             if (!g.isNullOrBlank()) return g to "gemini"

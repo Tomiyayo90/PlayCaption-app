@@ -77,8 +77,25 @@ object Kniznica {
         val b = baliky.firstOrNull { it.subor == akt } ?: return null
         val k = norm(text)
         if (k.length < 2) return null
-        return b.mapa[k]?.also { Spotreba.pridaj("balicek") }
+        return b.mapa[k]?.also { Spotreba.pridaj("balicek"); pripocitaj("hit_" + akt, 1) }
     }
+
+    // ---- štatistika pre každú hru: koľko viet z offline balíčka a koľko cez AI ----
+    fun statOffline(subor: String): Int = prefs?.getInt("hit_" + subor, 0) ?: 0
+    fun statAi(subor: String): Int = prefs?.getInt("ai_" + subor, 0) ?: 0
+
+    private fun pripocitaj(kluc: String, kolko: Int) {
+        val p = prefs ?: return
+        p.edit().putInt(kluc, p.getInt(kluc, 0) + kolko).apply()
+    }
+
+    /** Zavolá sa, keď sa veta nenašla v balíčku a preložila sa cez AI (ráta sa k aktívnej hre). */
+    fun aiPouzity(pocet: Int = 1) {
+        val a = aktivny
+        if (a.isNotBlank() && pocet > 0) pripocitaj("ai_" + a, pocet)
+    }
+
+    fun vynulujStat(subor: String) { prefs?.edit()?.remove("hit_" + subor)?.remove("ai_" + subor)?.apply() }
 
     @Synchronized
     private fun nacitajVsetky() {
