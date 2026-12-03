@@ -39,6 +39,7 @@ object PrekladObrazovky {
     fun init(c: Context) {
         app = c.applicationContext
         Deepl.init(c)
+        PpOcrVolba.obnov(c)
         if (prefs == null) prefs = c.applicationContext.getSharedPreferences("preklad_obrazovky", Context.MODE_PRIVATE)
     }
 
@@ -163,7 +164,7 @@ object PrekladObrazovky {
         val meno = Regex("^(Jason|Lucia)\\b[:\\s]*(.*)$", RegexOption.IGNORE_CASE)
         val kusy = vysledok.textBlocks.mapNotNull { b ->
             val r = b.boundingBox ?: return@mapNotNull null
-            var text = b.text.replace('\n', ' ').replace(Regex("\\s+"), " ").trim()
+            var text = textBloku(b, mala).replace('\n', ' ').replace(Regex("\\s+"), " ").trim()
             var moje = false
             // správa, ktorú posielam ja: pred textom je meno hráča (Jason / Lucia)
             val m = meno.find(text)
@@ -185,6 +186,21 @@ object PrekladObrazovky {
             k
         }.sortedWith(compareBy<Kus>({ it.t }, { it.l })).take(if (volne) 40 else 14)
         return kusy to mala
+    }
+
+    /**
+     * Text bloku: ML Kit našiel riadky, model PP-OCRv6 ich prečíta presnejšie (malé a tenké písmo).
+     * Ak PP-OCR nie je zapnuté / model chýba, alebo si nie je istý, ostane text z ML Kitu.
+     */
+    private fun textBloku(b: com.google.mlkit.vision.text.Text.TextBlock, obraz: android.graphics.Bitmap): String {
+        val pp = PpOcrVolba.aktivni ?: return b.text
+        return b.lines.joinToString(" ") { l ->
+            val r = l.boundingBox ?: return@joinToString l.text
+            val v = PpOcr.vyrez(obraz, r.left, r.top, r.right, r.bottom) ?: return@joinToString l.text
+            val (t0, istota) = try { pp.prectiSJistotou(v) } finally { v.recycle() }
+            val t = t0.trim()
+            if (PpOcr.radejiMlKit(t, istota, l.text)) l.text else PpOcr.spojSMlKit(t, l.text)
+        }
     }
 
     /** Prečíta text z obrazu (OCR v telefóne) a nechá si ho preložiť. */

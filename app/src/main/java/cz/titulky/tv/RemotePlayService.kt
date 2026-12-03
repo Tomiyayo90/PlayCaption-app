@@ -268,6 +268,7 @@ class RemotePlayService : Service() {
         super.onCreate()
         ui.post(pribehHlidac)
         Pady.hlidej(this)
+        PpOcrVolba.obnov(this) // presnejšie čítanie textu (PP-OCR), ak je zapnuté a model je v aplikácii
         // televize, která sama o sobě hlásí "málo paměti" → rovnou šetřit
         runCatching {
             val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager

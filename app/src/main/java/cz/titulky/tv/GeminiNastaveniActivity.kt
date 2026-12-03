@@ -97,6 +97,16 @@ class GeminiNastaveniActivity : Activity() {
         val deeplKlic = Tema.pole(c, Deepl.klic, heslo = true); prekl.addView(deeplKlic)
         koren.addView(prekl, Tema.lp(c))
 
+        // ---- Čítanie textu
+        koren.addView(Tema.nadpisSekcie(c, "Čítanie textu z obrazu"))
+        val citanie = Tema.kartaBox(c)
+        val ppZap = Tema.prepinac(c, "Presnejšie čítanie (PP-OCR)", PpOcrVolba.zapnute(c)) {}
+        citanie.addView(ppZap)
+        citanie.addView(Tema.text(c,
+            "ML Kit nájde riadky a model PP-OCRv6 ich prečíta presnejšie, najmä malé a tenké písmo. Platí pre titulky aj preklad obrazovky. Zaberie trochu viac času a pamäte; ak model v aplikácii chýba, číta sa ako doteraz.",
+            12f, Tema.SLABY).apply { setPadding(0, Tema.dp(c, 4), 0, 0) })
+        koren.addView(citanie, Tema.lp(c))
+
         // ---- Hra
         koren.addView(Tema.nadpisSekcie(c, "Hra"))
         val hra = Tema.kartaBox(c)
@@ -175,6 +185,7 @@ class GeminiNastaveniActivity : Activity() {
         val vysledok: TextView = Tema.text(c, "", 14f, Tema.AKCENT2).apply { setPadding(0, Tema.dp(c, 12), 0, 0) }
         fun ulozVsetko() {
             Gemini.zapnute = prepinac.isChecked
+            PpOcrVolba.zapni(c, ppZap.isChecked)
             Gemini.klic = klic.text.toString()
             Deepl.klic = deeplKlic.text.toString()
             Deepl.rezim = prekladac.selectedItemPosition
