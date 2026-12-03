@@ -36,6 +36,11 @@ object PrekladObrazovky {
             if (!v) { cakajuci = null; zobrazeno = false; prazdnych = 0 }
         }
 
+    /** Rýchly preklad obrazovky: ak je zadaný kľúč DeepL, skúsi sa najprv (je rýchlejší než Gemini). */
+    var rychly: Boolean
+        get() = prefs?.getBoolean("rychly", true) ?: true
+        set(v) { prefs?.edit()?.putBoolean("rychly", v)?.apply() }
+
     fun init(c: Context) {
         app = c.applicationContext
         Deepl.init(c)
@@ -44,9 +49,11 @@ object PrekladObrazovky {
     }
 
     // ---- ladenie ----
-    private const val INTERVAL_MS = 600L    // ako často sa číta obraz (OCR v telefóne je zadarmo)
+    private const val INTERVAL_MS = 350L    // ako často sa číta obraz (OCR v telefóne je zadarmo)
     private const val MIN_PISMEN = 20       // koľko písmen musí byť na obrazovke, aby to bolo menu/správa
-    private const val MAX_ZA_MINUTU = 12    // poistka proti zbytočným volaniam Gemini
+    private const val MAX_ZA_MINUTU = 20    // poistka proti zbytočným volaniam prekladača
+    private const val TRVANIE_TV_MS = 5000L // preklad na TV sám zmizne za 5 s, ak ho neobnovíme (nezostane visieť)
+    private const val OBNOVA_MS = 2000L     // ako často sa nezmenený preklad obnovuje na TV
     private const val SIRKA_OKNA = 0.20f    // šírka okna s prekladom (podiel šírky obrazu)
     private const val PISMO_PX = 20f        // približná veľkosť písma v okne (obraz 1920 × 1080)
 
@@ -106,10 +113,15 @@ object PrekladObrazovky {
      * bezplatné prekladače (Google, Microsoft, ML Kit v telefóne).
      */
     private fun prelozTexty(texty: List<String>, jazyk: String, zaloha: Zaloha): List<String> {
+        // rýchly režim: DeepL najprv (odpoveď za zlomok sekundy), Gemini ako druhý
+        val deeplPrvy = rychly && Deepl.smieDeepl() && Deepl.pripravene()
+        if (deeplPrvy) {
+            try { return Deepl.prelozViac(texty, jazyk) } catch (_: Exception) { }
+        }
         if (Deepl.smieGemini() && Gemini.pripravene()) {
             try { return Gemini.prelozViac(texty, jazyk) } catch (_: Exception) { }
         }
-        if (Deepl.smieDeepl() && Deepl.pripravene()) {
+        if (!deeplPrvy && Deepl.smieDeepl() && Deepl.pripravene()) {
             try { return Deepl.prelozViac(texty, jazyk) } catch (_: Exception) { }
         }
         return zalohou(texty, zaloha)
@@ -120,10 +132,21 @@ object PrekladObrazovky {
     private fun slova(kusy: List<Kus>): Set<String> =
         kusy.joinToString(" ") { it.text }.lowercase().split(Regex("[^\\p{L}]+")).filter { it.length >= 3 }.toSet()
 
-    private fun podobne(a: Set<String>, b: Set<String>): Boolean {
-        if (a.isEmpty() || b.isEmpty()) return false
+    private fun miera(a: Set<String>, b: Set<String>): Double {
+        if (a.isEmpty() || b.isEmpty()) return 0.0
         val spolu = a.count { it in b }
-        return spolu.toDouble() / (a.size + b.size - spolu) >= 0.7
+        return spolu.toDouble() / (a.size + b.size - spolu)
+    }
+
+    private fun podobne(a: Set<String>, b: Set<String>): Boolean = miera(a, b) >= 0.7
+
+    /** Okamžite schová preklad na TV (pohľad sa zmenil alebo text zmizol). */
+    private fun schovaj() {
+        zobrazeneSlova = emptySet()
+        if (zobrazeno) {
+            zobrazeno = false; posledneBloky = emptyList()
+            Propojeni.Vysilac.poslatBloky(emptyList(), 1000)
+        }
     }
 
     private fun automaticky(f: org.webrtc.VideoFrame, jazyk: String, zaloha: Zaloha) {
@@ -155,6 +178,7 @@ object PrekladObrazovky {
             plna.recycle(); m
         } else plna
         val w = mala.width.toFloat(); val h = mala.height.toFloat()
+        ppZostava = if (volne) 40 else 14
         val vysledok = try {
             com.google.android.gms.tasks.Tasks.await(
                 rozpoznavac.process(com.google.mlkit.vision.common.InputImage.fromBitmap(mala, 0)),
@@ -192,10 +216,13 @@ object PrekladObrazovky {
      * Text bloku: ML Kit našiel riadky, model PP-OCRv6 ich prečíta presnejšie (malé a tenké písmo).
      * Ak PP-OCR nie je zapnuté / model chýba, alebo si nie je istý, ostane text z ML Kitu.
      */
+    @Volatile private var ppZostava = 0
+
     private fun textBloku(b: com.google.mlkit.vision.text.Text.TextBlock, obraz: android.graphics.Bitmap): String {
         val pp = PpOcrVolba.aktivni ?: return b.text
         return b.lines.joinToString(" ") { l ->
             val r = l.boundingBox ?: return@joinToString l.text
+            if (ppZostava-- <= 0) return@joinToString l.text // poistka: čítanie nesmie spomaliť preklad
             val v = PpOcr.vyrez(obraz, r.left, r.top, r.right, r.bottom) ?: return@joinToString l.text
             val (t0, istota) = try { pp.prectiSJistotou(v) } finally { v.recycle() }
             val t = t0.trim()
@@ -213,27 +240,23 @@ object PrekladObrazovky {
         if (pismen < MIN_PISMEN) {
             cakajuci = null
             prazdnych++
-            if (prazdnych >= 3) {
-                zobrazeneSlova = emptySet()
-                if (zobrazeno) {
-                    zobrazeno = false; posledneBloky = emptyList()
-                    Propojeni.Vysilac.poslatBloky(emptyList(), 1000)
-                }
-            }
+            if (prazdnych >= 2) schovaj()
             return
         }
         prazdnych = 0
         val sig = slova(kusy)
         val ted = System.currentTimeMillis()
-        // už zobrazené: iba obnoviť, keď preklady na TV po dvoch minútach vypršia
+        // už zobrazené: obnovovať, aby preklad na TV nevypršal (po zmene pohľadu zmizne sám do 5 s)
         if (podobne(sig, zobrazeneSlova)) {
             cakajuci = null
-            if (zobrazeno && ted - poslanoKedy > 90_000 && posledneBloky.isNotEmpty()) {
+            if (zobrazeno && ted - poslanoKedy > OBNOVA_MS && posledneBloky.isNotEmpty()) {
                 poslanoKedy = ted
-                Propojeni.Vysilac.poslatBloky(posledneBloky, 120_000)
+                Propojeni.Vysilac.poslatBloky(posledneBloky, TRVANIE_TV_MS)
             }
             return
         }
+        // obsah sa výrazne zmenil (iná správa, iný pohľad) → starý preklad hneď preč, nech nezavádza
+        if (zobrazeno && miera(sig, zobrazeneSlova) < 0.3) schovaj()
         // nový obsah: počkať na druhé rovnaké čítanie (kamera sa chvíľu hýbe, OCR kolíše)
         val c = cakajuci
         if (c == null || !podobne(sig, c)) { cakajuci = sig; return }
@@ -258,7 +281,7 @@ object PrekladObrazovky {
             return
         }
         val bloky = rozlozOkno(pary)
-        if (Propojeni.Vysilac.poslatBloky(bloky, 120_000)) {
+        if (Propojeni.Vysilac.poslatBloky(bloky, TRVANIE_TV_MS)) {
             zobrazeno = true; posledneBloky = bloky; poslanoKedy = System.currentTimeMillis()
         }
     }
@@ -292,17 +315,19 @@ object PrekladObrazovky {
         val cierna = 0xFF000000.toInt(); val biela = 0xFFFFFFFF.toInt()
         val vysl = ArrayList<Propojeni.Vysilac.Blok>()
         // panel pod bublinami
-        vysl.add(Propojeni.Vysilac.Blok(x, vrch, x + sirka, spodok, 0xF2DCE8F6.toInt(), cierna, "", cierna))
+        // tmavý polopriehľadný panel (nesvieti do očí), bez orámovania
+        vysl.add(Propojeni.Vysilac.Blok(x, vrch, x + sirka, spodok, 0xB8101418.toInt(), cierna, ""))
         var y = vrch + okraj
         for ((i, par) in pary.withIndex()) {
             val v = vysky[i] * mierka
             val moje = par.first.moje
             val l = if (moje) x + okraj + (vnutro - bubSirka) else x + okraj
-            val pozadie = if (moje) 0xFF5B9FE8.toInt() else 0xFF8E97A4.toInt()
+            // prijaté správy zelené, moje modré, biele písmo
+            val pozadie = if (moje) 0xFF2F6FE0.toInt() else 0xFF1E9E48.toInt()
             vysl.add(Propojeni.Vysilac.Blok(l, y, l + bubSirka, y + v, pozadie, biela, par.second))
             y += v + medzera * mierka
         }
-        vysl.add(Propojeni.Vysilac.Blok(x, spodok - pata, x + sirka, spodok - 0.004f, 0x00000000, 0xFF7A8499.toInt(), "SlovakCaption · Slovenčina"))
+        vysl.add(Propojeni.Vysilac.Blok(x, spodok - pata, x + sirka, spodok - 0.004f, 0x00000000, 0xFF9AA4B8.toInt(), "SlovakCaption · Slovenčina"))
         return vysl
     }
 
