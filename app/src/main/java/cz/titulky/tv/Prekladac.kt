@@ -24,7 +24,7 @@ import java.util.concurrent.Executors
  */
 class Prekladac(context: android.content.Context? = null, cilovy: String = "cs") {
 
-    init { context?.let { Gemini.init(it); Deepl.init(it) } }
+    init { context?.let { Gemini.init(it); Deepl.init(it); Kniznica.init(it) } }
 
     /** Cílový jazyk překladu (kód: cs, sk, de, pl, fr, es, it). */
     @Volatile var cil: String = cilovy
@@ -158,6 +158,8 @@ class Prekladac(context: android.content.Context? = null, cilovy: String = "cs")
 
     /** Gemini / DeepL podľa výberu v nastaveniach. Vráti (preklad, zdroj) alebo null → pôjdu bezplatné prekladače. */
     private fun aiPreklad(text: String, jazyk: String): Pair<String, String>? {
+        // 0) offline balíček – hotový preklad hry, bez AI a bez internetu
+        Kniznica.najdi(text)?.let { return it to "balíček" }
         if (Deepl.smieGemini()) {
             val g = runCatching { Gemini.preloz(text, jazyk) }.getOrNull()
             if (!g.isNullOrBlank()) return g to "gemini"

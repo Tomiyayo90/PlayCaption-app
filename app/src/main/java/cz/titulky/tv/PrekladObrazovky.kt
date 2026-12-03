@@ -44,6 +44,7 @@ object PrekladObrazovky {
     fun init(c: Context) {
         app = c.applicationContext
         Deepl.init(c)
+        Kniznica.init(c)
         PpOcrVolba.obnov(c)
         if (prefs == null) prefs = c.applicationContext.getSharedPreferences("preklad_obrazovky", Context.MODE_PRIVATE)
     }
@@ -113,6 +114,21 @@ object PrekladObrazovky {
      * bezplatné prekladače (Google, Microsoft, ML Kit v telefóne).
      */
     private fun prelozTexty(texty: List<String>, jazyk: String, zaloha: Zaloha): List<String> {
+        // 0) offline balíček: čo je v ňom, neplatí sa; na prekladač idú len neznáme vety
+        val vysl = arrayOfNulls<String>(texty.size)
+        val chyba = ArrayList<Int>()
+        for (i in texty.indices) {
+            val h = Kniznica.najdi(texty[i])
+            if (h != null) vysl[i] = h else chyba.add(i)
+        }
+        if (chyba.isEmpty()) return vysl.map { it ?: "" }
+        val nezname = chyba.map { texty[it] }
+        val prelozene = prelozPrekladacom(nezname, jazyk, zaloha)
+        for ((n, i) in chyba.withIndex()) vysl[i] = prelozene.getOrNull(n) ?: texty[i]
+        return vysl.mapIndexed { i, v -> v ?: texty[i] }
+    }
+
+    private fun prelozPrekladacom(texty: List<String>, jazyk: String, zaloha: Zaloha): List<String> {
         // rýchly režim: DeepL najprv (odpoveď za zlomok sekundy), Gemini ako druhý
         val deeplPrvy = rychly && Deepl.smieDeepl() && Deepl.pripravene()
         if (deeplPrvy) {
