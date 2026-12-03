@@ -49,7 +49,7 @@ exports.register = function (service) {
                     }
                     call("luna://com.webos.applicationManager/launch", { id: id }, function () {
                         call("luna://com.webos.applicationManager/launch", {
-                            id: "cz.playcaption.overlaytest", params: { resumeOverlay: true }
+                            id: "sk.prekladhier.ps5", params: { resumeOverlay: true }
                         }, function () { finish(true); });
                     });
                 });

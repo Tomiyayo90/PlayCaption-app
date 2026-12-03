@@ -1,7 +1,7 @@
 {
-  "id": "cz.playcaption.overlaytest.receiver",
+  "id": "sk.prekladhier.ps5.receiver",
   "services": [{
-    "name": "cz.playcaption.overlaytest.receiver",
+    "name": "sk.prekladhier.ps5.receiver",
     "commands": [{ "name": "listen", "public": true }, { "name": "switchInput", "public": true }, { "name": "storyAck", "public": true }]
   }]
 }

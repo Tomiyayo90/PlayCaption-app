@@ -1,5 +1,5 @@
 {
-  "name": "cz.playcaption.overlaytest.receiver",
+  "name": "sk.prekladhier.ps5.receiver",
   "version": "0.2.5",
   "description": "PlayCaption UDP subtitle receiver",
   "main": "service.js",
