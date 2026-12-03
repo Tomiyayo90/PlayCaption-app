@@ -10,7 +10,7 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "cz.titulky.tv"
+        applicationId = "sk.prekladhier.ps5"
         minSdk = 26
         targetSdk = 34
         versionCode = 36
@@ -80,10 +80,10 @@ val prepareLgReceiver = tasks.register<Exec>("prepareLgReceiver") {
         val manifestFile = dist.resolve("receiver-manifest.json")
         val manifest = groovy.json.JsonSlurper().parse(manifestFile) as Map<*, *>
         val name = manifest["file"] as String
-        require(name.matches(Regex("cz\\.playcaption\\.overlaytest_[0-9]+\\.[0-9]+\\.[0-9]+_all\\.ipk")))
+        require(name.matches(Regex("sk\\.prekladhier\\.ps5_[0-9]+\\.[0-9]+\\.[0-9]+_all\\.ipk")))
         val data = dist.resolve(name).readBytes()
         val hash = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
-        require(manifest["id"] == "cz.playcaption.overlaytest" && manifest["platform"] == "webos")
+        require(manifest["id"] == "sk.prekladhier.ps5" && manifest["platform"] == "webos")
         require((manifest["size"] as Number).toLong() == data.size.toLong() && manifest["sha256"] == hash)
         val target = lgAssets.get().dir("lg").asFile.apply { mkdirs() }
         target.resolve("receiver.ipk").writeBytes(data)
