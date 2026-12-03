@@ -157,7 +157,7 @@
                                     inputButtons.forEach(function (item) { item.disabled = false; });
                                 }
                             };
-                            switcher.call("luna://cz.playcaption.overlaytest.receiver/switchInput", JSON.stringify({ id: device.appId }));
+                            switcher.call("luna://sk.prekladhier.ps5.receiver/switchInput", JSON.stringify({ id: device.appId }));
                         };
                         options.appendChild(button);
                         inputButtons.push(button);
@@ -248,7 +248,7 @@
         var request = new PalmServiceBridge(); ackBridge = request;
         var timeout = setTimeout(function () { if (ackBridge === request) { ackBridge = null; request.cancel(); } }, 2000);
         request.onservicecallback = function () { clearTimeout(timeout); if (ackBridge === request) ackBridge = null; };
-        request.call("luna://cz.playcaption.overlaytest.receiver/storyAck", JSON.stringify({id:id,state:state}));
+        request.call("luna://sk.prekladhier.ps5.receiver/storyAck", JSON.stringify({id:id,state:state}));
     }
     function receive(raw) {
         var result;
@@ -342,7 +342,7 @@
         var request = new PalmServiceBridge();
         bridge = request;
         request.onservicecallback = function (raw) { if (bridge === request) receive(raw); };
-        try { request.call("luna://cz.playcaption.overlaytest.receiver/listen", JSON.stringify({ subscribe: true })); }
+        try { request.call("luna://sk.prekladhier.ps5.receiver/listen", JSON.stringify({ subscribe: true })); }
         catch (error) { receiverFailure = true; showStatus("PlayCaption LG · Volání služby přijímače selhalo. Zavři aplikaci a spusť ji znovu."); }
         keepOverlayOpen();
         timer = setInterval(function () {

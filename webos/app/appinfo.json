@@ -1,10 +1,10 @@
 {
-  "id": "cz.playcaption.overlaytest",
+  "id": "sk.prekladhier.ps5",
   "version": "0.2.5",
-  "vendor": "PlayCaption",
+  "vendor": "SlovakCaption",
   "type": "web",
   "main": "index.html",
-  "title": "PlayCaption LG",
+  "title": "SlovakCaption LG",
   "icon": "icon.png",
   "largeIcon": "largeIcon.png",
   "iconColor": "#000000",
