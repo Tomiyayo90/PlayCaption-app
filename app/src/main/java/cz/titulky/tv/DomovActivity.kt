@@ -31,7 +31,51 @@ class DomovActivity : Activity() {
         })
     }
 
-    override fun onResume() { super.onResume(); vykresli() }
+    override fun onResume() {
+        super.onResume()
+        vykresli()
+        ponukniObnovu()
+    }
+
+    private val KOD_OBNOVA = 7201
+    private var obnovaDialog = false
+
+    /** Po novej inštalácii (prázdna pamäť) ponúknuť obnovenie zálohy z Dokumentov. */
+    private fun ponukniObnovu() {
+        if (obnovaDialog || !ZalohaPamate.maPonuknut(this)) return
+        obnovaDialog = true
+        AlertDialog.Builder(this)
+            .setTitle("Obnoviť zálohu prekladov?")
+            .setMessage("Pamäť prekladov je prázdna. Ak si mal zálohu (Dokumenty → SlovakCaption → slovakcaption-zaloha.json), môžeš ju teraz obnoviť. Ušetríš tým prekladanie už preložených viet.")
+            .setPositiveButton("Vybrať zálohu") { _, _ ->
+                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                runCatching {
+                    i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,
+                        android.provider.DocumentsContract.buildDocumentUri(
+                            "com.android.externalstorage.documents", "primary:Documents/SlovakCaption"))
+                }
+                try { startActivityForResult(i, KOD_OBNOVA) }
+                catch (_: android.content.ActivityNotFoundException) { Toast.makeText(this, "Výber súboru nie je dostupný.", Toast.LENGTH_LONG).show() }
+            }
+            .setNegativeButton("Nie, začať odznova") { _, _ -> ZalohaPamate.otazkaHotova(this) }
+            .setOnDismissListener { obnovaDialog = false }
+            .show()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode != KOD_OBNOVA || resultCode != RESULT_OK || uri == null) return
+        val msg = try {
+            val txt = contentResolver.openInputStream(uri)!!.use { String(it.readBytes(), Charsets.UTF_8) }
+            val n = Gemini.importuj(txt)
+            ZalohaPamate.otazkaHotova(this)
+            "Obnovených prekladov: $n"
+        } catch (e: Exception) { "Zálohu sa nepodarilo načítať: " + (e.message ?: e.javaClass.simpleName) }
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+        vykresli()
+    }
 
     private fun vykresli() {
         val c = this

@@ -25,11 +25,13 @@ object Gemini {
     @Volatile var poslednaChyba = ""
         private set
     private var neulozene = 0
+    private var appCtx: Context? = null
 
     @Synchronized
     fun init(c: Context) {
         if (prefs != null) return
         val app = c.applicationContext
+        appCtx = app
         prefs = app.getSharedPreferences("gemini", Context.MODE_PRIVATE)
         val f = File(app.filesDir, "gemini_cache.json")
         subor = f
@@ -138,6 +140,8 @@ object Gemini {
             synchronized(pamet) { for ((k, v) in pamet) o.put(k, v) }
             f.writeText(o.toString())
         }
+        // záloha do Dokumentov (prežije odinštalovanie), najviac raz za 5 minút
+        appCtx?.let { c -> runCatching { ZalohaPamate.zalohuj(c) } }
     }
 
     /** Pamäť prekladov ako JSON text (na zálohu). */

@@ -241,6 +241,14 @@ class GeminiNastaveniActivity : Activity() {
         koren.addView(Tema.tlacidlo(c, "Vymazať uložené hlasy (" + (Dabing.velkostHlasov() / 1024) + " kB)", false) {
             Dabing.vymazHlasy(); vysledok.text = "Uložené hlasy vymazané."
         }, Tema.lp(c, 10))
+        koren.addView(Tema.text(c, ZalohaPamate.stav(c), 12f, Tema.SLABY).apply { setPadding(0, Tema.dp(c, 10), 0, 0) })
+        koren.addView(Tema.tlacidlo(c, "Zálohovať pamäť teraz (Dokumenty)", false) {
+            vysledok.text = "Zálohujem..."
+            Thread {
+                val v = try { ZalohaPamate.zalohuj(c, true) } catch (e: Exception) { "Chyba: " + (e.message ?: e.javaClass.simpleName) }
+                runOnUiThread { vysledok.text = v }
+            }.start()
+        }, Tema.lp(c, 10))
         koren.addView(Tema.tlacidlo(c, "Exportovať pamäť prekladov", false) {
             Gemini.uloz()
             spustiExport()
