@@ -14,16 +14,16 @@ class IpkBuildTest(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / "receiver.ipk"
         self.expected = {
-            "usr/palm/applications/cz.playcaption.overlaytest/appinfo.json": b'{"version":"0.0.1"}',
-            "usr/palm/applications/cz.playcaption.overlaytest/index.html": b"subtitle receiver",
+            "usr/palm/applications/sk.prekladhier.ps5/appinfo.json": b'{"version":"0.0.1"}',
+            "usr/palm/applications/sk.prekladhier.ps5/index.html": b"subtitle receiver",
         }
 
     def package(self, control_time, data_time):
         data_files = dict(self.expected)
-        data_files["usr/palm/packages/cz.playcaption.overlaytest/packageinfo.json"] = b'{"version":"0.0.1"}'
+        data_files["usr/palm/packages/sk.prekladhier.ps5/packageinfo.json"] = b'{"version":"0.0.1"}'
         result = bytearray(b"!<arch>\n")
         for name, files, mtime in [
-            ("control.tar.gz", {"control": b"Package: cz.playcaption.overlaytest\n"}, control_time),
+            ("control.tar.gz", {"control": b"Package: sk.prekladhier.ps5\n"}, control_time),
             ("data.tar.gz", data_files, data_time),
         ]:
             output = io.BytesIO()
@@ -81,7 +81,7 @@ class IpkBuildTest(unittest.TestCase):
     def test_verifier_still_rejects_changed_content(self):
         self.package(946684800, 946684800)
         wrong_content = dict(self.expected)
-        wrong_content["usr/palm/applications/cz.playcaption.overlaytest/index.html"] = b"changed"
+        wrong_content["usr/palm/applications/sk.prekladhier.ps5/index.html"] = b"changed"
         with self.assertRaisesRegex(ValueError, "Obsah IPK"):
             build.verify_ipk(self.path, wrong_content)
 

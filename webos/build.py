@@ -69,9 +69,9 @@ def verify_ipk(path, expected):
                             raise ValueError("Duplicitní soubor v IPK: " + name)
                         found[name] = archive.extractfile(item).read()
         offset += 60 + size + size % 2
-    metadata = "usr/palm/packages/cz.playcaption.overlaytest/packageinfo.json"
+    metadata = "usr/palm/packages/sk.prekladhier.ps5/packageinfo.json"
     package = json.loads(found.pop(metadata))
-    if package["version"] != json.loads(expected["usr/palm/applications/cz.playcaption.overlaytest/appinfo.json"])["version"]:
+    if package["version"] != json.loads(expected["usr/palm/applications/sk.prekladhier.ps5/appinfo.json"])["version"]:
         raise ValueError("Nesouhlasí verze IPK")
     if found != expected:
         raise ValueError("Obsah IPK neodpovídá zdrojům nebo obsahuje soubory navíc")

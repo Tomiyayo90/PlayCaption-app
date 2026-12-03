@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 const parse = require('./service/protocol').parse;
 const app = JSON.parse(fs.readFileSync(__dirname + '/app/appinfo.json', 'utf8'));
-assert.equal(app.title, 'PlayCaption LG');
+assert.equal(app.title, 'SlovakCaption LG');
 assert.equal(app.version, JSON.parse(fs.readFileSync(__dirname + '/service/package.json', 'utf8')).version);
 for (const [name, size] of [[app.icon, 80], [app.largeIcon, 130]]) {
     const png = fs.readFileSync(__dirname + '/app/' + name);

@@ -39,7 +39,7 @@ s.activity();
 s.respond(0, { returnValue: true, devices: [{ appId: 'com.webos.app.hdmi4' }] });
 assert.equal(s.calls[1].payload.id, 'com.webos.app.hdmi4');
 s.respond(1, { returnValue: true });
-assert.equal(s.calls[2].payload.id, 'cz.playcaption.overlaytest');
+assert.equal(s.calls[2].payload.id, 'sk.prekladhier.ps5');
 assert.equal(s.calls[2].payload.params.resumeOverlay, true);
 s.respond(2, { returnValue: true });
 assert.equal(s.replies.at(-1).returnValue, true);
