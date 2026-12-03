@@ -63,6 +63,11 @@
             android:exported="false"/>
 
         <activity
+            android:name=".TitulkyActivity"
+            android:label="Titulky hier"
+            android:exported="false"/>
+
+        <activity
             android:name=".StmavenieActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"/>
