@@ -4,7 +4,7 @@ import android.content.Context
 import org.json.JSONObject
 import java.security.MessageDigest
 
-internal const val LG_APP_ID = "cz.playcaption.overlaytest"
+internal const val LG_APP_ID = "sk.prekladhier.ps5"
 internal fun lgSha256(data: ByteArray) = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
 
 internal data class LgBalicek(val verze: String, val sha256: String, val data: ByteArray) {
