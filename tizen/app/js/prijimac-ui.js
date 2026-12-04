@@ -108,13 +108,25 @@
                 if (block.border) node.style.border = "2px solid " + argb(block.border);
                 node.textContent = block.text;
                 blocksBox.appendChild(node);
-                // Písmo se zmenšuje, dokud se text nevejde do rámečku.
-                var size = Math.max(14, Math.min(54, (block.area[3] - block.area[1]) * viewport * 0.78));
-                for (var i = 0; i < 14; i++) {
-                    node.style.fontSize = size + "px";
-                    if (!node.clientHeight || node.scrollHeight <= node.clientHeight + 1 || size <= 14) break;
-                    size = Math.max(14, size * 0.88);
-                }
+                // Rovno rozumná (malá, čitateľná) veľkosť — nikdy obrovská. Keď treba, po rozložení
+                // sa ešte zmenší. Meranie sa robí až v requestAnimationFrame, keď je hotové rozloženie
+                // (inak je clientHeight 0 a text ostal veľký).
+                var scale = viewport / 1080;
+                var maxSize = Math.round(28 * scale);
+                var minSize = Math.max(12, Math.round(13 * scale));
+                node.style.fontSize = maxSize + "px";
+                (function (n, start) {
+                    var raf = (typeof requestAnimationFrame === "function")
+                        ? requestAnimationFrame : function (f) { f(); };
+                    raf(function () {
+                        var s = start;
+                        for (var i = 0; i < 16; i++) {
+                            if (!n.clientHeight || n.scrollHeight <= n.clientHeight + 1 || s <= minSize) break;
+                            s = Math.max(minSize, Math.round(s * 0.9));
+                            n.style.fontSize = s + "px";
+                        }
+                    });
+                })(node, maxSize);
             });
             blocksBox.hidden = packet.blocks.length === 0;
             blocksUntil = packet.blocks.length ? now + packet.duration : 0;
