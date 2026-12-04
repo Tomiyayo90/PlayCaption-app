@@ -1,6 +1,6 @@
 {
   "name": "sk.prekladhier.ps5.receiver",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "PlayCaption UDP subtitle receiver",
   "main": "service.js",
   "license": "AGPL-3.0-or-later"
